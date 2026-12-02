@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Bolti Lejáratfigyelő</title>
+  <script src="https://jsdelivr.net"></script>
+  <script src="https://unpkg.com"></script>
+  <style>
+    :root { --primary: #2563eb; --danger: #dc2626; --bg: #f3f4f6; --card: #ffffff; }
+    * { box-sizing: border-box; font-family: -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: #1f2937; padding-bottom: 85px; }
+    header { background: var(--primary); color: white; padding: 16px; text-align: center; font-size: 1.2rem; font-weight: bold; position: sticky; top: 0; z-index: 10; }
+    .container { max-width: 700px; margin: 0 auto; padding: 15px; }
+    .card { background: var(--card); border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.9rem; }
+    input, select { width: 100%; padding: 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 1rem; margin-bottom: 14px; background: #fff; }
+    button { width: 100%; padding: 13px; border: none; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-scan { background: #059669; color: white; margin-bottom: 14px; }
+    .btn-danger { background: var(--danger); color: white; padding: 8px 12px; font-size: 0.85rem; width: auto; }
+    .btn-small { padding: 8px 12px; font-size: 0.85rem; width: auto; background: #e5e7eb; color: #1f2937; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; background: #e0e7ff; color: #1e40af; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    .item-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .item-title { font-size: 1.05rem; font-weight: 700; margin: 0 0 4px 0; }
+    .item-meta { font-size: 0.85rem; color: #6b7280; }
+    .date-pill { display: flex; justify-content: space-between; background: #f9fafb; border: 1px solid #e5e7eb; padding: 8px 12px; border-radius: 8px; margin-top: 8px; font-size: 0.9rem; }
+    nav { position: fixed; bottom: 0; left: 0; right: 0; background: white; border-top: 1px solid #e5e7eb; display: flex; justify-content: space-around; padding: 8px 0; z-index: 20; }
+    nav button { background: none; color: #6b7280; font-size: 0.75rem; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    nav button.active { color: var(--primary); font-weight: 700; }
+    .tab { display: none; } .tab.active { display: block; }
+    #reader { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 14px; display: none; }
+    .status-msg { text-align: center; padding: 10px; border-radius: 8px; margin-bottom: 12px; font-weight: 600; display: none; }
+  </style>
+</head>
+<body>
+<header id="pageTitle">Új áru / Lejárat felvitele</header>
+<div class="container">
+  <div id="statusMsg" class="status-msg"></div>
+  <div id="tab-add" class="tab active">
+    <div class="card">
+      <button type="button" class="btn-scan" onclick="toggleScanner()">📷 Vonalkód beolvasása kamerával</button>
+      <div id="reader"></div>
+      <label>Vonalkód (opcionális)</label>
+      <div class="row">
+        <input type="text" id="inpBarcode" placeholder="Olvasd be vagy írd be..." oninput="checkBarcode()" style="margin-bottom:0;">
+        <button type="button" class="btn-small" onclick="checkBarcode()">Keres</button>
+      </div>
+      <div id="barcodeHint" style="font-size:0.82rem; color:#059669; margin: 6px 0 14px 0;"></div>
+      <label>Termék neve *</label>
+      <input type="text" id="inpName" list="productSuggestions" placeholder="Pl. Mizo tej 2,8% 1L" oninput="checkNameMatch()">
+      <datalist id="productSuggestions"></datalist>
+      <label>Kategória (opcionális)</label>
+      <div class="row" style="margin-bottom: 14px;">
+        <select id="inpCategory" style="margin-bottom:0;"><option value="">-- Nincs kategória --</option></select>
+        <button type="button" class="btn-small" onclick="addNewCategory()">+ Új</button>
+      </div>
+      <label>Lejárati dátum *</label>
+      <input type="date" id="inpExpiry">
+      <label>Darabszám (opcionális)</label>
+      <input type="number" id="inpQty" value="1" min="1">
+      <button type="button" class="btn-primary" onclick="saveItem()">💾 Mentés a készletbe</button>
+    </div>
+    <div class="card">
+      <div class="item-header">
+        <div><div class="item-title">Kategóriák kezelése</div><div class="item-meta">Bármikor hozzáadhatsz vagy törölhetsz</div></div>
+        <button type="button" class="btn-small" onclick="addNewCategory()">+ Új kategória</button>
+      </div>
+      <div id="categoryList" style="margin-top:10px; display:flex; flex-wrap:wrap; gap:6px;"></div>
+    </div>
+  </div>
+  <div id="tab-soon" class="tab"><div id="listSoon"></div></div>
+  <div id="tab-expired" class="tab"><div id="listExpired"></div></div>
+  <div id="tab-all" class="tab"><input type="text" id="searchAll" placeholder="🔍 Keresés név vagy vonalkód alapján..." oninput="renderAll()"><div id="listAll"></div></div>
+</div>
+<nav>
+  <button class="active" onclick="switchTab('add', 'Új áru / Lejárat felvitele', this)"><span>➕</span>Felvitel</button>
+  <button onclick="switchTab('soon', '1 hónapon belül lejár', this)"><span>⏳</span>1 hónap</button>
+  <button onclick="switchTab('expired', 'Lejárt termékek', this)"><span>⚠️</span>Lejárt</button>
+  <button onclick="switchTab('all', 'Minden termék', this)"><span>📦</span>Minden</button>
+</nav>
+<script>
+  const SUPABASE_URL = "https://wqdzljgxhmpobeetezoq.supabase.co/rest/v1/";
+  const SUPABASE_KEY = "sb_publishable_GUgZIBLgPgbqbJgOFl1AkA_k8Uf7_-C";
+
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  let categories = [], products = [], expiries = [], html5QrCode = null;
+
+  function showMsg(text, isError = false) {
+    const el = document.getElementById('statusMsg');
+    el.textContent = text; el.style.display = 'block';
+    el.style.background = isError ? '#fee2e2' : '#d1fae5';
+    el.style.color = isError ? '#991b1b' : '#065f46';
+    setTimeout(() => { el.style.display = 'none'; }, 3500);
+  }
+
+  async function loadData() {
+    const [catRes, prodRes, expRes] = await Promise.all([
+      db.from('kategoriak').select('*').order('nev'),
+      db.from('termekek').select('*').order('nev'),
+      db.from('lejaratok').select('*').order('lejarati_datum', { ascending: true })
+    ]);
+    if (catRes.error || prodRes.error || expRes.error) { showMsg("Hiba az adatbázis elérésekor!", true); return; }
+    categories = catRes.data || []; products = prodRes.data || []; expiries = expRes.data || [];
+    updateUI();
+  }
+
+  function updateUI() {
+    const sel = document.getElementById('inpCategory');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">-- Nincs kategória --</option>';
+    const catList = document.getElementById('categoryList');
+    catList.innerHTML = '';
+    categories.forEach(c => {
+      sel.innerHTML += `<option value="${c.id}">${c.nev}</option>`;
+      catList.innerHTML += `<span class="badge">${c.nev} <span style="cursor:pointer; margin-left:4px; color:#dc2626;" onclick="deleteCategory(${c.id})">✕</span></span>`;
+    });
+    sel.value = cur;
+    const dl = document.getElementById('productSuggestions');
+    dl.innerHTML = '';
+    products.forEach(p => { dl.innerHTML += `<option value="${p.nev}">`; });
+    renderSoon(); renderExpired(); renderAll();
+  }
+  function checkBarcode() {
+    const code = document.getElementById('inpBarcode').value.trim();
+    const hint = document.getElementById('barcodeHint');
+    if (!code) { hint.textContent = ''; return; }
+    const found = products.find(p => p.vonalkod === code);
+    if (found) {
+      document.getElementById('inpName').value = found.nev;
+      document.getElementById('inpCategory').value = found.kategoria_id || "";
+      hint.textContent = "✓ Meglévő termék felismerve! Csak a lejárati dátumot add meg.";
+    } else { hint.textContent = "Új vonalkód – írd be a termék nevét."; }
+  }
+
+  function checkNameMatch() {
+    const name = document.getElementById('inpName').value.trim().toLowerCase();
+    const found = products.find(p => p.nev.toLowerCase() === name);
+    if (found) {
+      if (found.vonalkod && !document.getElementById('inpBarcode').value) document.getElementById('inpBarcode').value = found.vonalkod;
+      document.getElementById('inpCategory').value = found.kategoria_id || "";
+    }
+  }
+
+  async function saveItem() {
+    const name = document.getElementById('inpName').value.trim();
+    const barcode = document.getElementById('inpBarcode').value.trim() || null;
+    const catId = document.getElementById('inpCategory').value || null;
+    const expiryDate = document.getElementById('inpExpiry').value;
+    const qty = parseInt(document.getElementById('inpQty').value) || 1;
+    if (!name || !expiryDate) { showMsg("A név és a lejárati dátum kötelező!", true); return; }
+
+    let prod = barcode ? products.find(p => p.vonalkod === barcode) : null;
+    if (!prod) prod = products.find(p => p.nev.toLowerCase() === name.toLowerCase());
+    let productId;
+    if (prod) {
+      productId = prod.id;
+      await db.from('termekek').update({ nev: name, vonalkod: barcode || prod.vonalkod, kategoria_id: catId ? parseInt(catId) : null }).eq('id', productId);
+    } else {
+      const { data, error } = await db.from('termekek').insert([{ nev: name, vonalkod: barcode, kategoria_id: catId ? parseInt(catId) : null }]).select();
+      if (error) { showMsg("Hiba a mentéskor!", true); return; }
+      productId = data[0].id;
+    }
+    const { error: expErr } = await db.from('lejaratok').insert([{ termek_id: productId, lejarati_datum: expiryDate, darab: qty }]);
+    if (expErr) { showMsg("Hiba a dátum mentésekor!", true); return; }
+    document.getElementById('inpBarcode').value = ''; document.getElementById('inpName').value = '';
+    document.getElementById('inpExpiry').value = ''; document.getElementById('inpQty').value = '1';
+    document.getElementById('barcodeHint').textContent = '';
+    showMsg("✓ Sikeresen mentve!"); loadData();
+  }
+
+  async function deleteExpiry(id) {
+    if (!confirm("Törlöd ezt a lejárt dátumot? (Maga a termék megmarad.)")) return;
+    await db.from('lejaratok').delete().eq('id', id);
+    showMsg("Lejárati dátum törölve."); loadData();
+  }
+
+  async function deleteProduct(id) {
+    if (!confirm("Biztosan törlöd magát a terméket is?")) return;
+    await db.from('termekek').delete().eq('id', id);
+    showMsg("Termék törölve."); loadData();
+  }
+
+  async function addNewCategory() {
+    const nev = prompt("Új kategória neve:");
+    if (!nev || !nev.trim()) return;
+    await db.from('kategoriak').insert([{ nev: nev.trim() }]); loadData();
+  }
+
+  async function deleteCategory(id) {
+    if (!confirm("Törlöd ezt a kategóriát?")) return;
+    await db.from('kategoriak').delete().eq('id', id); loadData();
+  }
+
+  function renderSoon() {
+    const container = document.getElementById('listSoon');
+    const today = new Date(); today.setHours(0,0,0,0);
+    const nextMonth = new Date(today); nextMonth.setDate(today.getDate() + 30);
+    const list = expiries.filter(e => { const d = new Date(e.lejarati_datum); return d >= today && d <= nextMonth; });
+    if (list.length === 0) { container.innerHTML = '<div class="card" style="text-align:center; color:#6b7280;">Nincs 1 hónapon belül lejáró termék. 🎉</div>'; return; }
+    container.innerHTML = list.map(e => {
+      const p = products.find(x => x.id === e.termek_id) || { nev: 'Ismeretlen' };
+      const cat = categories.find(c => c.id === p.kategoria_id);
+      const diff = Math.ceil((new Date(e.lejarati_datum) - today) / 86400000);
+      return `<div class="card"><div class="item-header"><div><div class="item-title">${p.nev}</div><div class="item-meta">Lejárat: <b>${e.lejarati_datum}</b> (${e.darab} db) ${p.vonalkod ? '• Vonalkód: ' + p.vonalkod : ''}</div>${cat ? `<span class="badge" style="margin-top:6px;">${cat.nev}</span>` : ''}</div><span class="badge badge-warn">${diff === 0 ? 'Ma lejár!' : diff + ' nap múlva'}</span></div></div>`;
+    }).join('');
+  }
+
+  function renderExpired() {
+    const container = document.getElementById('listExpired');
+    const today = new Date(); today.setHours(0,0,0,0);
+    const list = expiries.filter(e => new Date(e.lejarati_datum) < today);
+    if (list.length === 0) { container.innerHTML = '<div class="card" style="text-align:center; color:#6b7280;">Nincs lejárt termék! ✅</div>'; return; }
+    container.innerHTML = list.map(e => {
+      const p = products.find(x => x.id === e.termek_id) || { nev: 'Ismeretlen' };
+      return `<div class="card" style="border-left: 4px solid var(--danger);"><div class="item-header"><div><div class="item-title">${p.nev}</div><div class="item-meta">Lejárt: <b style="color:var(--danger);">${e.lejarati_datum}</b> (${e.darab} db)</div></div><button class="btn-danger" onclick="deleteExpiry(${e.id})">Dátum törlése</button></div></div>`;
+    }).join('');
+  }
+
+  function renderAll() {
+    const container = document.getElementById('listAll');
+    const q = document.getElementById('searchAll').value.toLowerCase();
+    const filtered = products.filter(p => p.nev.toLowerCase().includes(q) || (p.vonalkod && p.vonalkod.includes(q)));
+    if (filtered.length === 0) { container.innerHTML = '<div class="card" style="text-align:center; color:#6b7280;">Nincs találat.</div>'; return; }
+    container.innerHTML = filtered.map(p => {
+      const cat = categories.find(c => c.id === p.kategoria_id);
+      const pExp = expiries.filter(e => e.termek_id === p.id);
+      const datesHtml = pExp.length > 0 ? pExp.map(e => `<div class="date-pill"><span>📅 <b>${e.lejarati_datum}</b> (${e.darab} db)</span></div>`).join('') : `<div class="item-meta" style="margin-top:6px;">Nincs aktív lejárati dátum.</div>`;
+      return `<div class="card"><div class="item-header"><div><div class="item-title">${p.nev}</div><div class="item-meta">Vonalkód: <b>${p.vonalkod || 'Nincs'}</b></div>${cat ? `<span class="badge" style="margin-top:6px;">${cat.nev}</span>` : ''}</div><button class="btn-small" onclick="deleteProduct(${p.id})">🗑️</button></div>${datesHtml}</div>`;
+    }).join('');
+  }
+
+  function switchTab(tabId, title, btn) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-' + tabId).classList.add('active');
+    btn.classList.add('active'); document.getElementById('pageTitle').textContent = title;
+  }
+
+  function toggleScanner() {
+    const readerEl = document.getElementById('reader');
+    if (readerEl.style.display === 'block') { if (html5QrCode) html5QrCode.stop(); readerEl.style.display = 'none'; return; }
+    readerEl.style.display = 'block';
+    html5QrCode = new Html5Qrcode("reader");
+    html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 250, height: 150 } }, (txt) => {
+      document.getElementById('inpBarcode').value = txt; checkBarcode(); html5QrCode.stop(); readerEl.style.display = 'none';
+    }).catch(() => { showMsg("Kamera hiba (HTTPS szükséges).", true); readerEl.style.display = 'none'; });
+  }
+
+  loadData();
+</script>
+</body>
+</html>
+
